@@ -71,14 +71,40 @@ public class Number : GLib.Object
 
     public Number.integer (int64 real, int64 imag = 0)
     {
-        num.set_signed_integer ((long) real, (long) imag);
+        if (sizeof (long) >= 8 || (real >= int32.MIN && real <= int32.MAX && imag >= int32.MIN && imag <= int32.MAX))
+        {
+            num.set_signed_integer ((long) real, (long) imag);
+        }
+        else
+        {
+            var r = mp_set_from_string (real.to_string (), 10);
+            if (imag != 0)
+            {
+                var im = mp_set_from_string (imag.to_string (), 10);
+                r = r.add (im.multiply (new Number.i ()));
+            }
+            num = r.num;
+        }
         if (imag == 0)
             set_exact_rational (real, 1);
     }
 
     public Number.unsigned_integer (uint64 real, uint64 imag = 0)
     {
-        num.set_unsigned_integer ((ulong) real, (ulong) imag);
+        if (sizeof (ulong) >= 8 || (real <= uint32.MAX && imag <= uint32.MAX))
+        {
+            num.set_unsigned_integer ((ulong) real, (ulong) imag);
+        }
+        else
+        {
+            var r = mp_set_from_string (real.to_string (), 10);
+            if (imag != 0)
+            {
+                var im = mp_set_from_string (imag.to_string (), 10);
+                r = r.add (im.multiply (new Number.i ()));
+            }
+            num = r.num;
+        }
         if (imag == 0 && real <= int64.MAX)
             set_exact_rational ((int64) real, 1);
     }
