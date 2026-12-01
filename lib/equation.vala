@@ -108,7 +108,8 @@ public class Equation : Object
 
     public Number? parse_with_budget (EvaluationBudget? budget, out uint representation_base = null, out ErrorCode error_code = null, out string? error_token = null, out uint? error_start = null, out uint? error_end = null)
     {
-        var parser = new EquationParser (this, expression, budget);
+        var parsed_expression = LatexConverter.convert (expression);
+        var parser = new EquationParser (this, parsed_expression, budget);
         Number.clear_error ();
 
         var z = parser.parse (out representation_base, out error_code, out error_token, out error_start, out error_end);

@@ -47,6 +47,8 @@ public class MathWindow : Adw.ApplicationWindow
     private const ActionEntry[] window_entries =
     {
         { "copy", copy_cb, null, null, null },
+        { "copy-latex", copy_latex_cb, null, null, null },
+        { "copy-comma", copy_comma_cb, null, null, null },
         { "paste", paste_cb, null, null, null },
         { "undo", undo_cb, null, null, null },
         { "redo", redo_cb, null, null, null },
@@ -115,6 +117,8 @@ public class MathWindow : Adw.ApplicationWindow
 
         _buttons.currency_conversion.connect (() => back_button.visible = true);
         _buttons.notify["mode"].connect (mode_changed_cb);
+        equation.notify["number-base"].connect (() => MacOS.update_touchbar_base (equation.number_base));
+        MacOS.update_touchbar_base (equation.number_base);
         mode_changed_cb ();
 
         if (DEVELOPMENT_BUILD) {
@@ -132,46 +136,53 @@ public class MathWindow : Adw.ApplicationWindow
     private void mode_changed_cb ()
     {
         var action = (SimpleAction) lookup_action ("mode");
+        int target_width;
 
         switch (buttons.mode)
         {
         default:
         case ButtonMode.BASIC:
             menu_button.label = _("Basic");
-            this.default_width = (int) Adw.LengthUnit.SP.to_px (360, null);
+            target_width = int.max (360, (int) Adw.LengthUnit.SP.to_px (360, null));
             action.set_state (new Variant.string ("basic"));
             break;
 
         case ButtonMode.ADVANCED:
             menu_button.label = _("Advanced");
-            this.default_width = (int) Adw.LengthUnit.SP.to_px (700, null);
+            target_width = int.max (700, (int) Adw.LengthUnit.SP.to_px (700, null));
             action.set_state (new Variant.string ("advanced"));
             break;
 
         case ButtonMode.FINANCIAL:
             menu_button.label = _("Financial");
-            this.default_width = (int) Adw.LengthUnit.SP.to_px (700, null);
+            target_width = int.max (700, (int) Adw.LengthUnit.SP.to_px (700, null));
             action.set_state (new Variant.string ("financial"));
             break;
 
         case ButtonMode.PROGRAMMING:
             menu_button.label = _("Programming");
-            this.default_width = (int) Adw.LengthUnit.SP.to_px (700, null);
+            target_width = int.max (700, (int) Adw.LengthUnit.SP.to_px (700, null));
             action.set_state (new Variant.string ("programming"));
             break;
 
         case ButtonMode.KEYBOARD:
             menu_button.label = _("Keyboard");
-            this.default_width = (int) Adw.LengthUnit.SP.to_px (700, null);
+            target_width = int.max (700, (int) Adw.LengthUnit.SP.to_px (700, null));
             action.set_state (new Variant.string ("keyboard"));
             break;
 
         case ButtonMode.CONVERSION:
             menu_button.label = _("Conversion");
-            this.default_width = (int) Adw.LengthUnit.SP.to_px (360, null);
+            target_width = int.max (360, (int) Adw.LengthUnit.SP.to_px (360, null));
             action.set_state (new Variant.string ("conversion"));
             break;
         }
+
+        int cur_w, cur_h;
+        this.get_default_size (out cur_w, out cur_h);
+        if (cur_h <= 0)
+            cur_h = 616;
+        this.set_default_size (target_width, cur_h);
 
         if (_buttons.mode == ButtonMode.PROGRAMMING)
             display_box.add_css_class ("programming");
@@ -187,9 +198,25 @@ public class MathWindow : Adw.ApplicationWindow
         redo_button.set_visible (_buttons.mode != ButtonMode.CONVERSION);
         var copy_action = (SimpleAction) lookup_action ("copy");
         copy_action.set_enabled (_buttons.mode != ButtonMode.CONVERSION);
+        var copy_latex_action = (SimpleAction) lookup_action ("copy-latex");
+        copy_latex_action.set_enabled (_buttons.mode != ButtonMode.CONVERSION);
+        var copy_comma_action = (SimpleAction) lookup_action ("copy-comma");
+        copy_comma_action.set_enabled (_buttons.mode != ButtonMode.CONVERSION);
         var clear_action = (SimpleAction) lookup_action ("clear");
         clear_action.set_enabled (_buttons.mode != ButtonMode.CONVERSION);
         back_button.set_visible (false);
+
+        string mode_str = "basic";
+        switch (_buttons.mode) {
+            case ButtonMode.ADVANCED: mode_str = "advanced"; break;
+            case ButtonMode.FINANCIAL: mode_str = "financial"; break;
+            case ButtonMode.PROGRAMMING: mode_str = "programming"; break;
+            case ButtonMode.KEYBOARD: mode_str = "keyboard"; break;
+            case ButtonMode.CONVERSION: mode_str = "conversion"; break;
+            default: mode_str = "basic"; break;
+        }
+        this.queue_draw ();
+        MacOS.update_touchbar_mode (mode_str);
     }
 
     protected bool key_press_cb (Gtk.EventControllerKey controller, uint keyval, uint keycode, Gdk.ModifierType state)
@@ -197,7 +224,7 @@ public class MathWindow : Adw.ApplicationWindow
         if (keyval == Gdk.Key.Shift_L || keyval == Gdk.Key.Shift_R)
             buttons.inverse = true;
 
-        if (buttons.mode == ButtonMode.PROGRAMMING && (state & Gdk.ModifierType.CONTROL_MASK) == Gdk.ModifierType.CONTROL_MASK)
+        if (buttons.mode == ButtonMode.PROGRAMMING && ((state & Gdk.ModifierType.CONTROL_MASK) != 0 || (state & Gdk.ModifierType.SUPER_MASK) != 0 || (state & Gdk.ModifierType.META_MASK) != 0))
         {
             switch (keyval)
             {
@@ -231,6 +258,16 @@ public class MathWindow : Adw.ApplicationWindow
     private void copy_cb ()
     {
         equation.copy ();
+    }
+
+    private void copy_latex_cb ()
+    {
+        equation.copy_as_latex ();
+    }
+
+    private void copy_comma_cb ()
+    {
+        equation.copy_with_comma ();
     }
 
     private void paste_cb ()

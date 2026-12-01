@@ -46,6 +46,12 @@ gnome_calculator_sources = [
   gnome_calculator_resources,
 ]
 
+if host_machine.system() == 'darwin'
+  gnome_calculator_sources += ['macos-integration.m']
+else
+  gnome_calculator_sources += ['macos-integration-stub.c']
+endif
+
 gnome_calculator_deps = [
   glib,
   gobject,
@@ -60,6 +66,7 @@ gnome_calculator_deps = [
 gnome_calculator_vala_flags = [
   '--vapidir=' + meson.current_source_dir(),
   '--pkg', 'config',
+  '--pkg', 'macos-integration',
   '--gresources', gnome_calculator_resource_files,
   '--vapidir=' + gcalc_vapi_dir
 ]
@@ -73,11 +80,14 @@ gnome_calculator_includes = [
   include_directories('../lib'),
 ]
 
+gnome_calculator_link_args = host_machine.system() == 'darwin' ? ['-lobjc', '-framework', 'Cocoa'] : []
+
 executable('gnome-calculator', gnome_calculator_sources,
   dependencies: gnome_calculator_deps,
   include_directories: gnome_calculator_includes,
   vala_args: gnome_calculator_vala_flags,
   c_args: gnome_calculator_c_flags,
+  link_args: gnome_calculator_link_args,
   link_with: [libcalculator, lib_mpfrg],
   install: true,
 )

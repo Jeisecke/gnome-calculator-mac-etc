@@ -41,26 +41,19 @@ public class Serializer : Object
 
     public Serializer (DisplayFormat format, int number_base, int trailing_digits)
     {
-        var radix_string = Posix.nl_langinfo (Posix.NLItem.RADIXCHAR);
-        if (radix_string != null && radix_string != "") {
-            var radix_utf8 = radix_string.locale_to_utf8 (-1, null, null);
-            if (radix_utf8 != null)
-                radix = radix_utf8.get_char (0);
-            else
-                radix = '.';
-        }
-        else
-            radix = '.';
+        radix = '.';
+        tsep = ' ';
+#if !WINDOWS
         var tsep_string = Posix.nl_langinfo (Posix.NLItem.THOUSEP);
         if (tsep_string != null && tsep_string != "") {
             var tsep_utf8 = tsep_string.locale_to_utf8 (-1, null, null);
-            if (tsep_utf8 != null)
-                tsep = tsep_utf8.get_char (0);
-            else
-                tsep = ' ';
+            if (tsep_utf8 != null && tsep_utf8.length > 0) {
+                var candidate = tsep_utf8.get_char (0);
+                if (candidate != '.' && candidate != ',' && candidate != '\0')
+                    tsep = candidate;
+            }
         }
-        else
-            tsep = ' ';
+#endif
         tsep_count = 3;
 
         this.number_base = number_base;

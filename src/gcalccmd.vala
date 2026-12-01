@@ -15,18 +15,8 @@ private static Serializer result_serializer;
 
 static void solve (string equation)
 {
-    var tsep_string = Posix.nl_langinfo (Posix.NLItem.THOUSEP);
-    if (tsep_string == null || tsep_string == "")
-        tsep_string = " ";
-    else if (tsep_string == ".")
-        tsep_string = "";
-
-    var decimal = Posix.nl_langinfo (Posix.NLItem.RADIXCHAR);
-    if (decimal == null)
-        decimal = "";
-
     string? error_token = null;
-    var e = new Equation (equation.replace (tsep_string, "").replace (decimal, "."));
+    var e = new Equation (MathEquation.normalize_clipboard_text (equation));
     e.base = 10;
     e.wordlen = 32;
     e.angle_units = AngleUnit.DEGREES;
@@ -63,9 +53,29 @@ public static int main (string[] args)
 
     Intl.setlocale (LocaleCategory.ALL, "");
 
-    result_serializer = new Serializer (DisplayFormat.AUTOMATIC, 10, 9);
+    string raw_path = Environment.find_program_in_path (args[0]) ?? args[0];
+#if !WINDOWS
+    string? res = Posix.realpath (raw_path, null);
+    if (res != null) {
+        raw_path = res;
+    }
+#else
+    raw_path = GLib.canonicalize_filename (raw_path, null);
+#endif
+    string exec_dir = Path.get_dirname (raw_path);
+    if (!Path.is_absolute (exec_dir)) {
+        exec_dir = Path.build_filename (Environment.get_current_dir (), exec_dir);
+    }
+    string bundle_share = Path.build_filename (exec_dir, "..", "Resources", "share");
+    if (FileUtils.test (bundle_share, FileTest.IS_DIR)) {
+        string schemas_dir = Path.build_filename (bundle_share, "glib-2.0", "schemas");
+        if (FileUtils.test (schemas_dir, FileTest.IS_DIR) && Environment.get_variable ("GSETTINGS_SCHEMA_DIR") == null) {
+            Environment.set_variable ("GSETTINGS_SCHEMA_DIR", schemas_dir, true);
+        }
+    }
 
     var settings = new Settings ("org.gnome.calculator");
+    result_serializer = new Serializer ((DisplayFormat) settings.get_enum ("number-format"), 10, settings.get_int ("accuracy"));
     CurrencyManager.get_default (false).refresh_interval = settings.get_int ("refresh-interval");
     CurrencyManager.get_default (false).refresh_sync ();
 

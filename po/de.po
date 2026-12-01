@@ -3792,6 +3792,34 @@ msgstr "Wiederherstellen"
 msgid "Main Menu"
 msgstr "Hauptmenü"
 
+#: src/ui/math-preferences.blp:49
+msgid "_Number Format"
+msgstr "_Zahlenformat"
+
+#: src/ui/math-preferences.blp:50
+msgid "Switch between normal (0.000001) and scientific (1×10⁻⁷) notation"
+msgstr "Zwischen normaler (0.000001) und wissenschaftlicher (1×10⁻⁷) Schreibweise wechseln"
+
+#: src/math-preferences.vala:151
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: src/math-preferences.vala:153
+msgid "Normal (0.000001)"
+msgstr "Normal (0.000001)"
+
+#: src/math-preferences.vala:155
+msgid "Scientific (1×10⁻⁷)"
+msgstr "Wissenschaftlich (1×10⁻⁷)"
+
+#: src/math-preferences.vala:157
+msgid "Engineering (100×10⁻⁹)"
+msgstr "Technisch (100×10⁻⁹)"
+
+#: src/math-display.vala:955
+msgid "LaTeX Commands"
+msgstr "LaTeX-Befehle"
+
 #~ msgid "Bulgarian Lev"
 #~ msgstr "Bulgarische Lewa"
 

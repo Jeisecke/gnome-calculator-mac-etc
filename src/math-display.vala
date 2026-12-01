@@ -84,15 +84,18 @@ public class MathDisplay : Gtk.Box
             Gtk.TextIter cursor_iter;
             equation.get_iter_at_offset (out cursor_iter, equation.cursor_position);
             double width = source_view.hadjustment.page_size;
-            /* Ensure we can use the width as a divisor */
-            assert (width > 0);
+            if (width <= 0)
+                return;
             double margin = count > 0 ? source_view.right_margin : source_view.left_margin;
             double within_margin = (margin / width).clamp (0.0,  0.5 - double.EPSILON);
             source_view.scroll_to_iter (cursor_iter, within_margin, false, 0, 0);
         });
 
-        /* Use equation.paste () instead of the default handler, to replace '\n'
-         * characters by ' ' in text before pasting it. */
+        /* Use equation.copy () and equation.paste () instead of the default handlers. */
+        source_view.copy_clipboard.connect (() => {
+            equation.copy ();
+            Signal.stop_emission_by_name (source_view, "copy-clipboard");
+        });
         source_view.paste_clipboard.connect (() => {
             equation.paste ();
             Signal.stop_emission_by_name (source_view, "paste-clipboard");
@@ -141,10 +144,39 @@ public class MathDisplay : Gtk.Box
         providers.insert ("favorite", new CurrencyCompletionProvider (true));
         providers.insert ("variable", new VariableCompletionProvider (equation));
 
+        completion.add_provider (new LatexCompletionProvider ());
+
         equation.set_enable_autocompletion.connect (enable => set_enable_autocompletion (enable));
 
         var settings = new Settings ("org.gnome.calculator");
         settings.bind ("enabled-completions", this, "enabled_completions", SettingsBindFlags.GET);
+    }
+
+    private bool has_unclosed_brace_before_cursor ()
+    {
+        Gtk.TextIter start, cursor;
+        equation.get_start_iter (out start);
+        equation.get_iter_at_mark (out cursor, equation.get_insert ());
+        var before = equation.get_text (start, cursor, false);
+        int depth = 0;
+        var index = 0;
+        unichar ch;
+        bool escaped = false;
+        while (before.get_next_char (ref index, out ch))
+        {
+            if (escaped)
+            {
+                escaped = false;
+                continue;
+            }
+            if (ch == '\\')
+                escaped = true;
+            else if (ch == '{')
+                depth++;
+            else if (ch == '}' && depth > 0)
+                depth--;
+        }
+        return depth > 0;
     }
 
     [GtkCallback]
@@ -220,11 +252,12 @@ public class MathDisplay : Gtk.Box
 
         var c = Gdk.keyval_to_unicode (keyval);
 
-        /* Solve on [=] if the input is not a variable name */
+        /* Solve on [=] if the input is not a variable name or inside unclosed LaTeX braces */
         if (keyval == Gdk.Key.equal || keyval == Gdk.Key.KP_Equal)
         {
             if (!(only_variable_name.match((string) equation.equation.strip())
-                || only_function_definition.match((string) equation.equation.strip())))
+                || only_function_definition.match((string) equation.equation.strip())
+                || has_unclosed_brace_before_cursor ()))
             {
                 keyval = Gdk.Key.KP_Enter;
             }
@@ -250,6 +283,18 @@ public class MathDisplay : Gtk.Box
         /* Substitute */
         if (state == 0)
         {
+            if (keyval == Gdk.Key.dead_circumflex || keyval == Gdk.Key.asciicircum)
+            {
+                source_view.reset_im_context ();
+                equation.insert ("^");
+                return true;
+            }
+            if (keyval == Gdk.Key.dead_tilde)
+            {
+                source_view.reset_im_context ();
+                equation.insert ("~");
+                return true;
+            }
             if (c == '*')
             {
                 equation.insert ("×");
@@ -628,7 +673,7 @@ public abstract class CompletionProvider : GLib.Object, GtkSource.CompletionProv
         return filter;
     }
 
-    public void refilter (GtkSource.CompletionContext context, ListModel model)
+    public virtual void refilter (GtkSource.CompletionContext context, ListModel model)
     {
         if (!model.get_type ().is_a (typeof (Gtk.FilterListModel)))
             return;
@@ -636,7 +681,7 @@ public abstract class CompletionProvider : GLib.Object, GtkSource.CompletionProv
         ((Gtk.FilterListModel)model).set_filter (create_filter (context.get_word ()));
     }
 
-    public void activate (GtkSource.CompletionContext context, GtkSource.CompletionProposal proposal)
+    public virtual void activate (GtkSource.CompletionContext context, GtkSource.CompletionProposal proposal)
     {
         string proposed_string = ((CompletionProposal) proposal).label;
         string word;
@@ -860,5 +905,153 @@ public class VariableCompletionProvider : CompletionProvider, GtkSource.Completi
         }
 
         return new Gtk.FilterListModel (proposals, create_filter (word));
+    }
+}
+
+public class LatexCompletionProvider : CompletionProvider, GtkSource.CompletionProvider
+{
+    private struct LatexEntry
+    {
+        public string label;
+        public string details;
+    }
+
+    private const LatexEntry[] LATEX_ENTRIES = {
+        { "\\frac{}{}", "Fraction (a/b)" },
+        { "\\dfrac{}{}", "Display Fraction" },
+        { "\\sqrt{}", "Square Root" },
+        { "\\sqrt[]{}", "Nth Root" },
+        { "\\sum_{i=1}^{n} ", "Finite Sum" },
+        { "\\prod_{k=1}^{n} ", "Finite Product" },
+        { "\\int_{0}^{1}  \\, dx", "Definite Integral" },
+        { "\\binom{}{}", "Binomial Coefficient" },
+        { "\\sin()", "Sine" },
+        { "\\cos()", "Cosine" },
+        { "\\tan()", "Tangent" },
+        { "\\arcsin()", "Inverse Sine" },
+        { "\\arccos()", "Inverse Cosine" },
+        { "\\arctan()", "Inverse Tangent" },
+        { "\\sinh()", "Hyperbolic Sine" },
+        { "\\cosh()", "Hyperbolic Cosine" },
+        { "\\tanh()", "Hyperbolic Tangent" },
+        { "\\cot()", "Cotangent" },
+        { "\\sec()", "Secant" },
+        { "\\csc()", "Cosecant" },
+        { "\\ln()", "Natural Logarithm" },
+        { "\\log_{}()", "Logarithm with Base" },
+        { "\\exp()", "Exponential" },
+        { "\\abs{}", "Absolute Value" },
+        { "\\floor{}", "Floor" },
+        { "\\ceil{}", "Ceiling" },
+        { "\\round()", "Round" },
+        { "\\gcd(;)", "Greatest Common Divisor" },
+        { "\\lcm(;)", "Least Common Multiple" },
+        { "\\pi", "Pi (π)" },
+        { "\\tau", "Tau (τ)" },
+        { "\\infty", "Infinity (∞)" },
+        { "\\cdot", "Multiply (×)" },
+        { "\\times", "Multiply (×)" },
+        { "\\div", "Divide (÷)" },
+        { "\\left(\\right)", "Sized Parentheses" }
+    };
+
+    public override string? get_title ()
+    {
+        return _("LaTeX Commands");
+    }
+
+    public override int get_priority (GtkSource.CompletionContext context) { return 5; }
+
+    public override bool is_trigger (Gtk.TextIter iter, unichar ch)
+    {
+        return ch == '\\';
+    }
+
+    private static bool get_latex_prefix_bounds (Gtk.TextIter end_iter, out Gtk.TextIter latex_start)
+    {
+        latex_start = end_iter;
+        var scan = end_iter;
+        while (scan.backward_char ())
+        {
+            unichar ch = scan.get_char ();
+            if (ch == '\\')
+            {
+                latex_start = scan;
+                return true;
+            }
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')))
+                return false;
+        }
+        return false;
+    }
+
+    public override bool get_start_iter (GtkSource.CompletionContext context, GtkSource.CompletionProposal proposal, out Gtk.TextIter iter)
+    {
+        Gtk.TextIter start_iter, end_iter;
+        context.get_bounds (out start_iter, out end_iter);
+        return get_latex_prefix_bounds (end_iter, out iter);
+    }
+
+    public override void refilter (GtkSource.CompletionContext context, ListModel model)
+    {
+        if (!model.get_type ().is_a (typeof (Gtk.FilterListModel)))
+            return;
+
+        Gtk.TextIter start_iter, end_iter, latex_start;
+        context.get_bounds (out start_iter, out end_iter);
+        string prefix = get_latex_prefix_bounds (end_iter, out latex_start) ? latex_start.get_slice (end_iter) : "\\\\nomatch\\\\";
+        ((Gtk.FilterListModel) model).set_filter (create_filter (prefix));
+    }
+
+    public override async ListModel populate_async (GtkSource.CompletionContext context, GLib.Cancellable? cancellable)
+        throws GLib.Error
+    {
+        ListStore proposals = new ListStore (typeof (CompletionProposal));
+        Gtk.TextIter start_iter, end_iter, latex_start;
+        context.get_bounds (out start_iter, out end_iter);
+
+        if (!get_latex_prefix_bounds (end_iter, out latex_start))
+            return new Gtk.FilterListModel (proposals, create_filter ("\\\\nomatch\\\\"));
+
+        string prefix = latex_start.get_slice (end_iter);
+        foreach (var entry in LATEX_ENTRIES)
+            proposals.append (new CompletionProposal (entry.label, entry.details));
+
+        return new Gtk.FilterListModel (proposals, create_filter (prefix));
+    }
+
+    public override void activate (GtkSource.CompletionContext context, GtkSource.CompletionProposal proposal)
+    {
+        string proposed_string = ((CompletionProposal) proposal).label;
+        Gtk.TextIter start_iter, end_iter, latex_start;
+        context.get_bounds (out start_iter, out end_iter);
+
+        if (!get_latex_prefix_bounds (end_iter, out latex_start))
+            return;
+
+        string prefix = latex_start.get_slice (end_iter);
+        if (!proposed_string.down ().has_prefix (prefix.down ()))
+            return;
+
+        Gtk.TextBuffer buffer = end_iter.get_buffer ();
+        var remainder = proposed_string.substring (prefix.length);
+
+        buffer.begin_user_action ();
+        buffer.insert (ref end_iter, remainder, -1);
+        buffer.end_user_action ();
+
+        int open_brace = proposed_string.index_of ("{}");
+        int open_paren = proposed_string.index_of ("()");
+        int target_char_offset_from_end = 0;
+        if (open_brace >= 0 && (open_paren < 0 || open_brace < open_paren))
+            target_char_offset_from_end = proposed_string.substring (open_brace + 1).char_count ();
+        else if (open_paren >= 0)
+            target_char_offset_from_end = proposed_string.substring (open_paren + 1).char_count ();
+
+        if (target_char_offset_from_end > 0)
+        {
+            end_iter.backward_chars (target_char_offset_from_end);
+            buffer.select_range (end_iter, end_iter);
+        }
     }
 }

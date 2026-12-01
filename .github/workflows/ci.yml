@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            meson ninja-build valac pkg-config gettext itstool \
+            libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
+            libsoup-3.0-dev libxml2-dev libgee-0.8-dev \
+            libmpfr-dev libmpc-dev libgmp-dev gobject-introspection \
+            libgirepository1.0-dev blueprint-compiler appstream
+      - name: Configure
+        run: meson setup build
+      - name: Build
+        run: ninja -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          brew install meson ninja vala pkg-config gettext itstool \
+            gtk4 libadwaita gtksourceview5 libsoup libxml2 libgee \
+            mpfr libmpc gmp gobject-introspection blueprint-compiler
+      - name: Configure
+        run: meson setup build
+      - name: Build
+        run: ninja -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs

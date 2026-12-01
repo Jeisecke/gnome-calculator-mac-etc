@@ -7,6 +7,7 @@ libcalculator_sources = [
   'evaluation-budget.vala',
   'financial.vala',
   'function-manager.vala',
+  'latex-converter.vala',
   'math-equation.vala',
   'math-function.vala',
   'math-variables.vala',

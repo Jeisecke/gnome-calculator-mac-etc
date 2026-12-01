@@ -150,6 +150,22 @@ private void test_base_conversion (Serializer s)
     test_number (s, "0XAH", 10, 10, null);
 }
 
+private void test_default_radix_and_notation ()
+{
+    var s = new Serializer (DisplayFormat.FIXED, 10, 9);
+    if (s.get_radix () == '.')
+        pass ();
+    else
+        fail ("Default serializer radix was '%s', expected '.'".printf (s.get_radix ().to_string ()));
+
+    test_number (s, "0.000001", 10, 10, "0.000001");
+    test_number (s, "0.0000001", 10, 10, "0.0000001");
+
+    s.set_number_format (DisplayFormat.SCIENTIFIC);
+    test_number (s, "0.000001", 10, 10, "1×10⁻⁶");
+    test_number (s, "0.0000001", 10, 10, "1×10⁻⁷");
+}
+
 static int main (string[] args)
 {
     Intl.setlocale (LocaleCategory.ALL, "C");
@@ -165,6 +181,7 @@ static int main (string[] args)
     test_engineering (serializer);
 
     test_base_conversion (serializer);
+    test_default_radix_and_notation ();
 
     if (fail_count == 0)
         stdout.printf ("Passed all %i tests\n", pass_count);
