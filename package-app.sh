@@ -10,7 +10,8 @@
 #
 set -e
 
-export PATH="/usr/local/bin:$PATH"
+BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /usr/local)"
+export PATH="$BREW_PREFIX/bin:/usr/local/bin:$PATH"
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$REPO_DIR"
@@ -83,16 +84,20 @@ fi
 
 echo "==> Copying icons..."
 cp -R data/icons/hicolor/* "$SHARE/icons/hicolor/"
-if [ -d "/usr/local/share/icons/Adwaita" ]; then
-    cp -L "/usr/local/share/icons/Adwaita/index.theme" "$SHARE/icons/Adwaita/" 2>/dev/null || true
-    if [ -d "/usr/local/share/icons/Adwaita/symbolic" ]; then
-        cp -R -L "/usr/local/share/icons/Adwaita/symbolic" "$SHARE/icons/Adwaita/"
+ADWAITA_ICONS="$BREW_PREFIX/share/icons/Adwaita"
+if [ ! -d "$ADWAITA_ICONS" ] && [ -d "/usr/local/share/icons/Adwaita" ]; then
+    ADWAITA_ICONS="/usr/local/share/icons/Adwaita"
+fi
+if [ -d "$ADWAITA_ICONS" ]; then
+    cp -L "$ADWAITA_ICONS/index.theme" "$SHARE/icons/Adwaita/" 2>/dev/null || true
+    if [ -d "$ADWAITA_ICONS/symbolic" ]; then
+        cp -R -L "$ADWAITA_ICONS/symbolic" "$SHARE/icons/Adwaita/"
     fi
-    if [ -d "/usr/local/share/icons/Adwaita/scalable" ]; then
-        cp -R -L "/usr/local/share/icons/Adwaita/scalable" "$SHARE/icons/Adwaita/"
+    if [ -d "$ADWAITA_ICONS/scalable" ]; then
+        cp -R -L "$ADWAITA_ICONS/scalable" "$SHARE/icons/Adwaita/"
     fi
-    if [ -d "/usr/local/share/icons/Adwaita/16x16" ]; then
-        cp -R -L "/usr/local/share/icons/Adwaita/16x16" "$SHARE/icons/Adwaita/"
+    if [ -d "$ADWAITA_ICONS/16x16" ]; then
+        cp -R -L "$ADWAITA_ICONS/16x16" "$SHARE/icons/Adwaita/"
     fi
     gtk4-update-icon-cache -t -f "$SHARE/icons/Adwaita" 2>/dev/null || true
 fi
