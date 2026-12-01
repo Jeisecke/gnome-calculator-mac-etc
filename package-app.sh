@@ -10,8 +10,8 @@
 #
 set -e
 
-BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /usr/local)"
-export PATH="$BREW_PREFIX/bin:/usr/local/bin:$PATH"
+DEPS_PREFIX="${DEPS_PREFIX:-$(brew --prefix 2>/dev/null || echo /usr/local)}"
+export PATH="$DEPS_PREFIX/bin:/usr/local/bin:$PATH"
 
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$REPO_DIR"
@@ -84,7 +84,10 @@ fi
 
 echo "==> Copying icons..."
 cp -R data/icons/hicolor/* "$SHARE/icons/hicolor/"
-ADWAITA_ICONS="$BREW_PREFIX/share/icons/Adwaita"
+ADWAITA_ICONS="$DEPS_PREFIX/share/icons/Adwaita"
+if [ ! -d "$ADWAITA_ICONS" ] && [ -d "/opt/local/share/icons/Adwaita" ]; then
+    ADWAITA_ICONS="/opt/local/share/icons/Adwaita"
+fi
 if [ ! -d "$ADWAITA_ICONS" ] && [ -d "/usr/local/share/icons/Adwaita" ]; then
     ADWAITA_ICONS="/usr/local/share/icons/Adwaita"
 fi

@@ -100,23 +100,24 @@ jobs:
           name: linux-fedora-x86_64
           path: gnome-calculator-fedora-x86_64.tar.gz
 
-  macos:
-    name: macOS (${{ matrix.arch }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            arch: arm64
-          - os: macos-15-intel
-            arch: x86_64
+  macos-arm64:
+    name: macOS (arm64)
+    runs-on: macos-15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-arm64-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: brew-arm64-
+
       - name: Install Homebrew dependencies
         run: |
-          brew update
           brew install \
             meson ninja vala pkg-config gettext itstool \
             gtk4 libadwaita gtksourceview5 libsoup libxml2 libgee \
@@ -128,27 +129,96 @@ jobs:
           BREW_PREFIX="$(brew --prefix)"
           export PATH="$BREW_PREFIX/bin:$PATH"
           export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+          export CFLAGS="-I$BREW_PREFIX/include"
+          export LDFLAGS="-L$BREW_PREFIX/lib"
           export DYLD_FALLBACK_LIBRARY_PATH="$BREW_PREFIX/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
-          meson setup build
+          meson setup build -Dlibpath="$BREW_PREFIX/lib"
           ninja -C build
 
       - name: Test
-        run: meson test -C build --print-errorlogs
+        run: |
+          BREW_PREFIX="$(brew --prefix)"
+          export DYLD_FALLBACK_LIBRARY_PATH="$BREW_PREFIX/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
+          meson test -C build --print-errorlogs
 
       - name: Package Calculator.app
         run: |
-          ./package-app.sh
-          ditto -c -k --sequesterRsrc --keepParent Calculator.app "Calculator-macos-${{ matrix.arch }}.zip"
+          BREW_PREFIX="$(brew --prefix)"
+          DEPS_PREFIX="$BREW_PREFIX" ./package-app.sh
+          ditto -c -k --sequesterRsrc --keepParent Calculator.app Calculator-macos-arm64.zip
 
-      - name: Upload macOS artifact
+      - name: Upload macOS arm64 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ matrix.arch }}
-          path: Calculator-macos-${{ matrix.arch }}.zip
+          name: macos-arm64
+          path: Calculator-macos-arm64.zip
+
+  macos-x86_64:
+    name: macOS (x86_64)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MacPorts
+        run: |
+          PKG_URL=$(curl -fsSL https://api.github.com/repos/macports/macports-base/releases/latest \
+            | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if '15-Sequoia.pkg' in a['name'] and not a['name'].endswith('.asc')))")
+          echo "Downloading $PKG_URL"
+          curl -fsSL -o MacPorts.pkg "$PKG_URL"
+          sudo installer -pkg MacPorts.pkg -target /
+          rm -f MacPorts.pkg
+          echo "/opt/local/bin" >> "$GITHUB_PATH"
+          echo "/opt/local/sbin" >> "$GITHUB_PATH"
+
+      - name: Cache MacPorts archives
+        uses: actions/cache@v4
+        with:
+          path: /opt/local/var/macports/software
+          key: macports-x86_64-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: macports-x86_64-
+
+      - name: Install MacPorts dependencies
+        run: |
+          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+          sudo port -N selfupdate
+          sudo port -N install \
+            meson ninja vala pkgconfig gettext itstool \
+            gtk4 libadwaita gtksourceview5 libsoup libxml2 libgee \
+            mpfr libmpc gmp gobject-introspection blueprint-compiler \
+            adwaita-icon-theme
+
+      - name: Configure & Build
+        run: |
+          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+          export PKG_CONFIG_PATH="/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig"
+          export CFLAGS="-I/opt/local/include"
+          export LDFLAGS="-L/opt/local/lib"
+          export DYLD_FALLBACK_LIBRARY_PATH="/opt/local/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
+          meson setup build -Dlibpath=/opt/local/lib
+          ninja -C build
+
+      - name: Test
+        run: |
+          export PATH="/opt/local/bin:/opt/local/sbin:$PATH"
+          export DYLD_FALLBACK_LIBRARY_PATH="/opt/local/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
+          meson test -C build --print-errorlogs
+
+      - name: Package Calculator.app
+        run: |
+          DEPS_PREFIX=/opt/local ./package-app.sh
+          ditto -c -k --sequesterRsrc --keepParent Calculator.app Calculator-macos-x86_64.zip
+
+      - name: Upload macOS x86_64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-x86_64
+          path: Calculator-macos-x86_64.zip
 
   windows:
     name: Windows (x86_64 UCRT64)
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
     defaults:
       run:
         shell: msys2 {0}
@@ -192,7 +262,6 @@ jobs:
         run: |
           mkdir -p win-bundle/bin win-bundle/share/glib-2.0/schemas win-bundle/share/icons/hicolor win-bundle/share/locale
           cp build/src/gnome-calculator.exe build/src/gcalccmd.exe win-bundle/bin/
-          # Copy required UCRT64 runtime DLLs
           ldd build/src/gnome-calculator.exe | awk '/\/ucrt64\// {print $3}' | sort -u | xargs -r -I{} cp {} win-bundle/bin/
           cp data/org.gnome.calculator.gschema.xml win-bundle/share/glib-2.0/schemas/
           glib-compile-schemas win-bundle/share/glib-2.0/schemas
@@ -212,7 +281,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [ linux-debian, linux-fedora, macos, windows ]
+    needs: [ linux-debian, linux-fedora, macos-arm64, macos-x86_64, windows ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
