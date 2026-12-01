@@ -161,8 +161,7 @@ jobs:
 
       - name: Install MacPorts
         run: |
-          PKG_URL=$(curl -fsSL https://api.github.com/repos/macports/macports-base/releases/latest \
-            | python3 -c "import sys, json; assets = json.load(sys.stdin)['assets']; print(next(a['browser_download_url'] for a in assets if '15-Sequoia.pkg' in a['name'] and not a['name'].endswith('.asc')))")
+          PKG_URL="https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg"
           echo "Downloading $PKG_URL"
           curl -fsSL -o MacPorts.pkg "$PKG_URL"
           sudo installer -pkg MacPorts.pkg -target /
