@@ -1,17 +1,24 @@
-name: CI
+name: Build & Package
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  linux:
+  linux-debian:
+    name: Linux (Debian / Ubuntu)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -19,26 +26,204 @@ jobs:
             libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
             libsoup-3.0-dev libxml2-dev libgee-0.8-dev \
             libmpfr-dev libmpc-dev libgmp-dev gobject-introspection \
-            libgirepository1.0-dev blueprint-compiler appstream
-      - name: Configure
-        run: meson setup build
-      - name: Build
-        run: ninja -C build
+            libgirepository1.0-dev blueprint-compiler appstream dpkg-dev
+
+      - name: Configure & Build
+        run: |
+          meson setup build --prefix=/usr
+          ninja -C build
+
       - name: Test
         run: meson test -C build --print-errorlogs
 
-  macos:
-    runs-on: macos-latest
+      - name: Package .deb and .tar.gz
+        run: |
+          DESTDIR="$PWD/pkg-root" ninja -C build install
+          mkdir -p pkg-root/DEBIAN
+          VERSION=$(grep -m1 "version:" meson.build | sed -E "s/.*'([^']+)'.*/\1/")
+          cat > pkg-root/DEBIAN/control <<EOF
+          Package: gnome-calculator-fork
+          Version: ${VERSION}
+          Section: math
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Community Fork Contributors
+          Depends: libgtk-4-1, libadwaita-1-0, libgtksourceview-5-0, libsoup-3.0-0, libxml2, libgee-0.8-2, libmpfr6, libmpc3, libgmp10
+          Description: Community fork of GNOME Calculator with full LaTeX support
+           Cross-platform fork of GNOME Calculator featuring full LaTeX input,
+           scientific/normal notation settings, and dot-decimal copy/paste.
+          EOF
+          dpkg-deb --build pkg-root "gnome-calculator-fork-debian-amd64.deb"
+          tar -C pkg-root -czf "gnome-calculator-linux-x86_64.tar.gz" usr
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-debian-x86_64
+          path: |
+            gnome-calculator-fork-debian-amd64.deb
+            gnome-calculator-linux-x86_64.tar.gz
+
+  linux-fedora:
+    name: Linux (Fedora)
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+
+      - name: Install build dependencies
         run: |
-          brew install meson ninja vala pkg-config gettext itstool \
-            gtk4 libadwaita gtksourceview5 libsoup libxml2 libgee \
-            mpfr libmpc gmp gobject-introspection blueprint-compiler
-      - name: Configure
-        run: meson setup build
-      - name: Build
-        run: ninja -C build
+          dnf install -y \
+            gcc meson ninja-build vala pkgconf-pkg-config gettext itstool \
+            gtk4-devel libadwaita-devel gtksourceview5-devel \
+            libsoup3-devel libxml2-devel libgee-devel \
+            mpfr-devel libmpc-devel gmp-devel gobject-introspection-devel \
+            blueprint-compiler appstream tar gzip
+
+      - name: Configure & Build
+        run: |
+          meson setup build --prefix=/usr
+          ninja -C build
+
       - name: Test
         run: meson test -C build --print-errorlogs
+
+      - name: Package tarball
+        run: |
+          DESTDIR="$PWD/pkg-root" ninja -C build install
+          tar -C pkg-root -czf "gnome-calculator-fedora-x86_64.tar.gz" usr
+
+      - name: Upload Fedora artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-fedora-x86_64
+          path: gnome-calculator-fedora-x86_64.tar.gz
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Homebrew dependencies
+        run: |
+          brew update
+          brew install \
+            meson ninja vala pkg-config gettext itstool \
+            gtk4 libadwaita gtksourceview5 libsoup libxml2 libgee \
+            mpfr libmpc gmp gobject-introspection blueprint-compiler \
+            adwaita-icon-theme
+
+      - name: Configure & Build
+        run: |
+          BREW_PREFIX="$(brew --prefix)"
+          export PATH="$BREW_PREFIX/bin:$PATH"
+          export PKG_CONFIG_PATH="$BREW_PREFIX/lib/pkgconfig:$BREW_PREFIX/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+          export DYLD_FALLBACK_LIBRARY_PATH="$BREW_PREFIX/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
+          meson setup build
+          ninja -C build
+
+      - name: Test
+        run: meson test -C build --print-errorlogs
+
+      - name: Package Calculator.app
+        run: |
+          ./package-app.sh
+          ditto -c -k --sequesterRsrc --keepParent Calculator.app "Calculator-macos-${{ matrix.arch }}.zip"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: Calculator-macos-${{ matrix.arch }}.zip
+
+  windows:
+    name: Windows (x86_64 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-vala
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-gtksourceview5
+            mingw-w64-ucrt-x86_64-libsoup3
+            mingw-w64-ucrt-x86_64-libxml2
+            mingw-w64-ucrt-x86_64-libgee
+            mingw-w64-ucrt-x86_64-mpfr
+            mingw-w64-ucrt-x86_64-mpc
+            mingw-w64-ucrt-x86_64-gmp
+            mingw-w64-ucrt-x86_64-blueprint-compiler
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            zip
+
+      - name: Configure & Build
+        run: |
+          meson setup build -Ddisable-introspection=true -Ddoc=false
+          ninja -C build
+
+      - name: Test
+        run: meson test -C build --print-errorlogs
+
+      - name: Package portable Windows zip
+        run: |
+          mkdir -p win-bundle/bin win-bundle/share/glib-2.0/schemas win-bundle/share/icons/hicolor win-bundle/share/locale
+          cp build/src/gnome-calculator.exe build/src/gcalccmd.exe win-bundle/bin/
+          # Copy required UCRT64 runtime DLLs
+          ldd build/src/gnome-calculator.exe | awk '/\/ucrt64\// {print $3}' | sort -u | xargs -r -I{} cp {} win-bundle/bin/
+          cp data/org.gnome.calculator.gschema.xml win-bundle/share/glib-2.0/schemas/
+          glib-compile-schemas win-bundle/share/glib-2.0/schemas
+          cp -R data/icons/hicolor/* win-bundle/share/icons/hicolor/
+          for po_file in po/*.po; do
+            lang="$(basename "$po_file" .po)"
+            mkdir -p "win-bundle/share/locale/$lang/LC_MESSAGES"
+            msgfmt -o "win-bundle/share/locale/$lang/LC_MESSAGES/gnome-calculator.mo" "$po_file"
+          done
+          (cd win-bundle && zip -r ../Calculator-windows-x86_64.zip .)
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: Calculator-windows-x86_64.zip
+
+  release:
+    name: Publish GitHub Release
+    needs: [ linux-debian, linux-fedora, macos, windows ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

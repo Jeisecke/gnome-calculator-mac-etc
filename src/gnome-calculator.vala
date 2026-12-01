@@ -468,7 +468,7 @@ public class Calculator : Adw.Application
             }
             string cur_xdg = Environment.get_variable ("XDG_DATA_DIRS");
             if (cur_xdg == null || cur_xdg == "") {
-                Environment.set_variable ("XDG_DATA_DIRS", bundle_share + ":/usr/local/share:/usr/share", true);
+                Environment.set_variable ("XDG_DATA_DIRS", bundle_share + ":/opt/homebrew/share:/usr/local/share:/usr/share", true);
             } else if (!cur_xdg.contains (bundle_share)) {
                 Environment.set_variable ("XDG_DATA_DIRS", bundle_share + ":" + cur_xdg, true);
             }

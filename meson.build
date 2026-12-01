@@ -136,8 +136,10 @@ gtksourceview = dependency('gtksourceview-5', version: '>= 5.3.0')
 subdir('data')
 subdir('lib')
 subdir('src')
-subdir('search-provider')
-subdir('help')
+if host_machine.system() != 'windows'
+  subdir('search-provider')
+  subdir('help')
+endif
 endif
 endif
 
