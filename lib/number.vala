@@ -83,7 +83,7 @@ public class Number : GLib.Object
                 var im = mp_set_from_string (imag.to_string (), 10);
                 r = r.add (im.multiply (new Number.i ()));
             }
-            num = r.num;
+            num.set_mpreal (r.num.get_real ().val, r.num.get_imag ().val);
         }
         if (imag == 0)
             set_exact_rational (real, 1);
@@ -103,7 +103,7 @@ public class Number : GLib.Object
                 var im = mp_set_from_string (imag.to_string (), 10);
                 r = r.add (im.multiply (new Number.i ()));
             }
-            num = r.num;
+            num.set_mpreal (r.num.get_real ().val, r.num.get_imag ().val);
         }
         if (imag == 0 && real <= int64.MAX)
             set_exact_rational ((int64) real, 1);
