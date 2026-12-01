@@ -453,8 +453,6 @@ public class Calculator : Adw.Application
         if (res != null) {
             raw_path = res;
         }
-#else
-        raw_path = GLib.canonicalize_filename (raw_path, null);
 #endif
         string exec_dir = Path.get_dirname (raw_path);
         if (!Path.is_absolute (exec_dir)) {
