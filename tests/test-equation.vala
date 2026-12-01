@@ -1080,6 +1080,127 @@ private void test_evaluation_budget ()
     }
 }
 
+private void test_normalize_case (string input, string expected)
+{
+    var actual = MathEquation.normalize_clipboard_text (input);
+    if (actual == expected)
+    {
+        pass_count++;
+    }
+    else
+    {
+        stdout.printf ("*FAIL: normalize '%s' -> '%s', expected '%s'\n", input, actual, expected);
+        fail_count++;
+    }
+}
+
+private void test_copy_case (string input, bool as_latex, bool use_comma, string expected)
+{
+    var actual = MathEquation.format_for_copy (input, ' ', '.', as_latex, use_comma);
+    if (actual == expected)
+    {
+        pass_count++;
+    }
+    else
+    {
+        stdout.printf ("*FAIL: copy format '%s' (latex=%s, comma=%s) -> '%s', expected '%s'\n",
+                       input, as_latex.to_string (), use_comma.to_string (), actual, expected);
+        fail_count++;
+    }
+}
+
+private void test_latex_and_clipboard ()
+{
+    number_base = 10;
+    wordlen = 32;
+    angle_units = AngleUnit.DEGREES;
+    enable_conversions = false;
+    enable_variables = false;
+
+    /* Fractions */
+    test ("\\frac{1}{2} + \\frac{3}{4}", "1.25", 0);
+    test ("\\dfrac{\\sqrt{2}}{2} * \\sqrt{2}", "1", 0);
+    test ("\\frac12", "0.5", 0);
+
+    /* Roots */
+    test ("\\sqrt{16}", "4", 0);
+    test ("\\sqrt[3]{27}", "3", 0);
+    test ("\\sqrt[5]{32}", "2", 0);
+    test ("\\sqrt4", "2", 0);
+
+    /* Powers & exponents */
+    test ("2^{3+1}", "16", 0);
+    test ("10^{-7}", "0.0000001", 0);
+    test ("e^{i\\pi}+1", "0", 0);
+    test ("2\\cdot 10^{-3}", "0.002", 0);
+
+    /* Trig, inverse, and powers */
+    angle_units = AngleUnit.RADIANS;
+    test ("\\sin\\left(\\frac{\\pi}{6}\\right)", "0.5", 0);
+    angle_units = AngleUnit.DEGREES;
+    test ("\\sin^{2}(30)+\\cos^{2}(30)", "1", 0);
+    test ("\\sin^{-1}(0.5)", "30", 0);
+    test ("\\arcsin(0.5)", "30", 0);
+    test ("\\cot(45)", "1", 0);
+    test ("\\sec(0)", "1", 0);
+    test ("\\csc(90)", "1", 0);
+
+    /* Logarithms */
+    test ("\\log_{2}(8)", "3", 0);
+    test ("\\log_2(16)", "4", 0);
+    test ("\\ln(e^3)", "3", 0);
+    test ("\\lg(100)", "2", 0);
+
+    /* Binomials, sums, products */
+    test ("\\binom{10}{3}", "120", 0);
+    test ("{5 \\choose 2}", "10", 0);
+    test ("\\sum_{i=1}^{5} i^2", "55", 0);
+    test ("\\sum_{i=1}^{3} (i+1)^2", "29", 0);
+    test ("\\prod_{k=1}^{5} k", "120", 0);
+
+    /* Delimiters, math wrappers, German decimal comma, multi-arg functions */
+    test ("$\\frac{1+2}{3} \\times 4$", "4", 0);
+    test ("\\[\\left|-5\\right| + \\lfloor 3.7 \\rfloor + \\lceil 2.1 \\rceil\\]", "11", 0);
+    test ("3{,}5 \\cdot 2", "7", 0);
+    test ("\\gcd(12, 18)", "6", 0);
+
+    /* Non-regression of native syntax */
+    test ("{3.2}", "0.2", 0);
+    test ("{−3.2}", "0.8", 0);
+    test ("2\\cdot3", "6", 0);
+
+    /* Clipboard normalization */
+    test_normalize_case ("3,14", "3.14");
+    test_normalize_case ("0,000001", "0.000001");
+    test_normalize_case ("1.234,56", "1234.56");
+    test_normalize_case ("1,234.56", "1234.56");
+    test_normalize_case ("1,234,567", "1234567");
+    test_normalize_case ("1.234.567", "1234567");
+    test_normalize_case ("\\gcd(12, 18)", "\\gcd(12, 18)");
+
+    /* Scientific ASCII paste normalization */
+    test_normalize_case ("1e-7", "1×10^(-7)");
+    test_normalize_case ("2.5E+3", "2.5×10^(3)");
+    test_normalize_case ("2,5e-3", "2.5×10^(-3)");
+    test_normalize_case ("0x1e3", "0x1e3");
+    test_normalize_case ("e^2", "e^2");
+
+    /* Smart copy formats */
+    test_copy_case ("−3.14", false, false, "-3.14");
+    test_copy_case ("1 234.5", false, false, "1234.5");
+    test_copy_case ("1×10⁻⁷", true, false, "1 \\times 10^{-7}");
+    test_copy_case ("−2.5×10¹²", true, false, "-2.5 \\times 10^{12}");
+    test_copy_case ("3.14", false, true, "3,14");
+    test_copy_case ("1×10⁻⁷", false, true, "1E-7");
+
+    /* Definite numerical integration */
+    test ("\\int_{0}^{1} x^2 \\, dx", "0.333333333", 0);
+    test ("\\int_{0}^{\\pi} \\sin(x) \\, dx", "2", 0);
+    test ("\\int_{1}^{1} x \\, dx", "0", 0);
+    test ("\\int_{0}^{1} x \\, dx", "0.5", 0);
+    test ("\\int_{1}^{0} x \\, dx", "−0.5", 0);
+}
+
 public int main (string[] args)
 {
     Intl.setlocale (LocaleCategory.ALL, "C");
@@ -1093,6 +1214,7 @@ public int main (string[] args)
     if (sizeof(void*) == 8)
         test_bit_shift_64bit ();
     test_evaluation_budget ();
+    test_latex_and_clipboard ();
 
     if (fail_count == 0)
         stdout.printf ("Passed all %i tests\n", pass_count);

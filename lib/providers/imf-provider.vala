@@ -51,6 +51,9 @@ public class ImfCurrencyProvider : AbstractCurrencyProvider {
         name_map.insert ("Trinidadian dollar", "TTD");
         name_map.insert ("U.A.E. dirham", "AED");
         name_map.insert ("Uruguayan peso", "UYU");
+        name_map.insert ("Colombian peso", "COP");
+        name_map.insert ("Russian ruble", "RUB");
+        name_map.insert ("South African rand", "ZAR");
         return name_map;
     }
 

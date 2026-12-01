@@ -4,6 +4,14 @@ project('gnome-calculator', ['c', 'vala'],
   license: 'GPLv3+',
 )
 
+if host_machine.system() == 'darwin'
+  add_languages('objc', required: false, native: false)
+  add_project_arguments('-fobjc-arc', language: 'objc')
+  add_project_arguments('-D', 'DARWIN', language: 'vala')
+elif host_machine.system() == 'windows'
+  add_project_arguments('-D', 'WINDOWS', language: 'vala')
+endif
+
 inc_rooth = include_directories ('.')
 inc_rooth_dep = declare_dependency (include_directories : inc_rooth)
 
@@ -63,7 +71,7 @@ if cc.get_id() == 'gcc'
   )
 endif
 
-libmath = cc.find_library('m')
+libmath = cc.find_library('m', required: false)
 searchpath = []
 if get_option('libpath') != ''
 searchpath += [get_option('libpath')]

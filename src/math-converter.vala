@@ -341,8 +341,7 @@ public class MathConverter : Gtk.Box
     private void on_paste (string? text)
     {
         if (text != null)
-            /* Replaces '\n' characters by ' ' in text before pasting it. */
-            insert_text (text.delimit ("\n", ' '));
+            insert_text (MathEquation.normalize_clipboard_text (text));
     }
 
     [GtkCallback]
@@ -853,11 +852,12 @@ public class MathConverter : Gtk.Box
     private void copy_cb (SimpleAction action, Variant? param)
     {
         var entry = from_entry.has_focus ? from_entry : to_entry;
-        var tsep_string = Posix.nl_langinfo (Posix.NLItem.THOUSEP);
-        if (tsep_string == null || tsep_string == "")
-            tsep_string = " ";
         root.set_focus (null);
-        var text = entry.buffer.text.replace (tsep_string, "");
+        var text = entry.buffer.text;
+        text = text.replace (fixed_serializer.get_thousands_separator ().to_string (), "");
+        text = text.replace (" ", "");
+        if (fixed_serializer.get_radix () != '.')
+            text = text.replace (fixed_serializer.get_radix ().to_string (), ".");
         Gdk.Clipboard clipboard = Gdk.Display.get_default ().get_clipboard ();
         clipboard.set_text (text);
     }

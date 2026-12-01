@@ -150,7 +150,14 @@ public class CurrencyManager : Object
             new UnCurrencyProvider  (default_currency_manager);
             new EcbCurrencyProvider (default_currency_manager);
             new BCCurrencyProvider  (default_currency_manager, "TWD", "fxtwdcad");
-            default_currency_manager.initialize_providers (async_load);
+            if (async_load) {
+                Idle.add (() => {
+                    default_currency_manager.initialize_providers (true);
+                    return Source.REMOVE;
+                });
+            } else {
+                default_currency_manager.initialize_providers (false);
+            }
         }
 
         return default_currency_manager;

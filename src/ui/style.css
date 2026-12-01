@@ -1,3 +1,9 @@
+/* Window background */
+window, window.background {
+  background-color: @window_bg_color;
+  opacity: 1;
+}
+
 /* Display container */
 
 .display-container {

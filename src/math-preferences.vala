@@ -26,6 +26,8 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
     public MathEquation equation { private get; construct; }
 
     [GtkChild]
+    private unowned Adw.ComboRow row_number_format;
+    [GtkChild]
     private unowned Adw.ComboRow row_angle_units;
     [GtkChild]
     private unowned Adw.ComboRow row_word_size;
@@ -57,6 +59,7 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
 
     public MathPreferencesDialog (MathEquation eq)
     {
+        typeof (DisplayFormat).ensure ();
         typeof (WordSize).ensure ();
         typeof (RefreshInterval).ensure ();
         Object (equation: eq);
@@ -66,11 +69,19 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
     {
         settings = new Settings ("org.gnome.calculator");
 
-        var model = new Adw.EnumListModel (typeof (AngleUnit));
+        var model = new Adw.EnumListModel (typeof (DisplayFormat));
         var expression = new Gtk.CClosureExpression (typeof (string),
                                                      null, {},
-                                                     (Callback) angle_units_name,
+                                                     (Callback) number_format_name,
                                                      null, null);
+        row_number_format.set_expression (expression);
+        row_number_format.set_model (model);
+
+        model = new Adw.EnumListModel (typeof (AngleUnit));
+        expression = new Gtk.CClosureExpression (typeof (string),
+                                                 null, {},
+                                                 (Callback) angle_units_name,
+                                                 null, null);
         row_angle_units.set_expression (expression);
         row_angle_units.set_model (model);
 
@@ -102,11 +113,15 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
         settings.bind ("show-zeroes", row_trailing_zeroes, "active", SettingsBindFlags.DEFAULT);
         settings.bind ("show-thousands", row_thousands_separators, "active", SettingsBindFlags.DEFAULT);
 
+        row_number_format.notify["selected"].connect (row_number_format_changed_cb);
         row_angle_units.notify["selected"].connect (row_angle_units_changed_cb);
         row_word_size.notify["selected"].connect (row_word_size_changed_cb);
         row_refresh_interval.notify["selected"].connect (row_refresh_interval_changed_cb);
         row_currency_display.notify["selected"].connect (row_currency_display_changed_cb);
         row_currency_completion.notify["selected"].connect (row_currency_completion_changed_cb);
+
+        set_combo_row_from_int (row_number_format, equation.number_format);
+        equation.notify["number-format"].connect (() => { set_combo_row_from_int (row_number_format, equation.number_format); });
 
         set_combo_row_from_int (row_angle_units, equation.angle_units);
         equation.notify["angle-units"].connect (() => { set_combo_row_from_int (row_angle_units, equation.angle_units); });
@@ -125,6 +140,21 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
 
         if (DEVELOPMENT_BUILD) {
             add_css_class ("devel");
+        }
+    }
+
+    private static string number_format_name (Adw.EnumListItem item) {
+        switch (item.value) {
+            case DisplayFormat.AUTOMATIC:
+                return _("Automatic");
+            case DisplayFormat.FIXED:
+                return _("Normal (0.000001)");
+            case DisplayFormat.SCIENTIFIC:
+                return _("Scientific (1×10⁻⁷)");
+            case DisplayFormat.ENGINEERING:
+                return _("Engineering (100×10⁻⁹)");
+            default:
+                return "";
         }
     }
 
@@ -180,6 +210,12 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
             default:
                 return "";
         }
+    }
+
+    private void row_number_format_changed_cb ()
+    {
+        Adw.EnumListItem item = (Adw.EnumListItem) row_number_format.selected_item;
+        equation.number_format = (DisplayFormat) item.value;
     }
 
     private void row_angle_units_changed_cb ()
@@ -291,6 +327,8 @@ public class MathPreferencesDialog : Adw.PreferencesDialog
         foreach (var name in favorites)
         {
             var row = currency_rows.get (name);
+            if (row == null)
+                continue;
             SignalHandler.block (row, row.get_data<ulong> ("handler"));
             row.active = true;
             SignalHandler.unblock (row, row.get_data<ulong> ("handler"));

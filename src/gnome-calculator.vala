@@ -16,6 +16,7 @@ public class Calculator : Adw.Application
     private static string program_name = null;
     private static string equation_string = null;
     private static string mode_string = null;
+    private static Calculator? app_instance = null;
 
     private const OptionEntry[] option_entries = {
         /* Translators: Do not translate possible mode names basic, advanced, financial, programming, keyboard and conversion */
@@ -37,9 +38,104 @@ public class Calculator : Adw.Application
     public Calculator ()
     {
         Object (flags : ApplicationFlags.NON_UNIQUE, application_id : APP_ID);
+        app_instance = this;
 
         set_resource_base_path ("/org/gnome/calculator");
         add_main_option_entries (option_entries);
+    }
+
+    private static void dispatch_macos_action (string action, string? param)
+    {
+        if (app_instance == null)
+            return;
+
+        var win = app_instance.active_window as MathWindow ?? app_instance.last_opened_window;
+        if (action == "quit") {
+            app_instance.activate_action ("quit", null);
+        } else if (action == "about") {
+            app_instance.activate_action ("about", null);
+        } else if (action == "preferences") {
+            if (win != null)
+                win.activate_action ("preferences", null);
+        } else if (action == "new-window") {
+            app_instance.activate_action ("new-window", null);
+        } else if (action == "help") {
+            app_instance.activate_action ("help", null);
+        } else if (action == "shortcuts") {
+            app_instance.activate_action ("shortcuts", null);
+        } else if (action == "mode") {
+            if (win != null && param != null) {
+                win.activate_action ("mode", new Variant.string (param));
+            }
+        } else if (action == "backspace") {
+            if (win != null)
+                win.buttons.equation.backspace ();
+        } else if (action == "undo") {
+            if (win != null)
+                win.activate_action ("undo", null);
+        } else if (action == "redo") {
+            if (win != null)
+                win.activate_action ("redo", null);
+        } else if (action == "cut") {
+            if (win != null && win.buttons.mode != ButtonMode.CONVERSION) {
+                win.activate_action ("copy", null);
+                if (win.buttons.equation.has_selection)
+                    win.buttons.equation.delete_selection (false, false);
+            }
+        } else if (action == "copy") {
+            if (win != null)
+                win.activate_action ("copy", null);
+        } else if (action == "copy-latex") {
+            if (win != null)
+                win.activate_action ("copy-latex", null);
+        } else if (action == "copy-comma") {
+            if (win != null)
+                win.activate_action ("copy-comma", null);
+        } else if (action == "number-format") {
+            if (win != null && param != null)
+                win.activate_action ("number-format", new Variant.string (param));
+        } else if (action == "angle-units") {
+            if (win != null && param != null) {
+                if (param == "degrees")
+                    win.equation.angle_units = AngleUnit.DEGREES;
+                else if (param == "radians")
+                    win.equation.angle_units = AngleUnit.RADIANS;
+                else if (param == "gradians")
+                    win.equation.angle_units = AngleUnit.GRADIANS;
+            }
+        } else if (action == "paste") {
+            if (win != null)
+                win.activate_action ("paste", null);
+        } else if (action == "select-all") {
+            if (win != null && win.buttons.mode != ButtonMode.CONVERSION) {
+                Gtk.TextIter start, end;
+                win.buttons.equation.get_bounds (out start, out end);
+                win.buttons.equation.select_range (start, end);
+            }
+        } else if (action == "clear") {
+            if (win != null)
+                win.buttons.equation.clear ();
+        } else if (action == "clear-history") {
+            if (win != null)
+                win.activate_action ("clear", null);
+        } else if (action == "insert") {
+            if (win != null && param != null) {
+                win.buttons.equation.insert (param);
+            }
+        } else if (action == "solve") {
+            if (win != null) {
+                win.buttons.equation.solve ();
+            }
+        } else if (action == "base") {
+            if (win != null && param != null) {
+                win.buttons.programming_base = int.parse (param);
+            }
+        }
+
+        if (win != null) {
+            win.queue_draw ();
+        }
+        GLib.MainContext.default ().wakeup ();
     }
 
     private MathWindow create_new_window (Settings settings)
@@ -70,8 +166,6 @@ public class Calculator : Adw.Application
         Number.precision = precision;
         Serializer.fixed_max = new Number.integer (2).xpowy_integer (precision);
 
-        add_action_entries (app_entries, this);
-
         var current_window = new MathWindow (this, equation);
         current_window.set_title (_("Calculator"));
         current_window.maximized = maximized;
@@ -86,24 +180,6 @@ public class Calculator : Adw.Application
         buttons.programming_base = number_base;
         buttons.mode = button_mode;
 
-        set_accels_for_action ("win.mode::basic", {"<control><alt>B"});
-        set_accels_for_action ("win.mode::advanced", {"<control><alt>A"});
-        set_accels_for_action ("win.mode::financial", {"<control><alt>F"});
-        set_accels_for_action ("win.mode::programming", {"<control><alt>P"});
-        set_accels_for_action ("win.mode::keyboard", {"<control><alt>K", "<control><alt>T"});
-        set_accels_for_action ("win.mode::conversion", {"<control><alt>C"});
-        set_accels_for_action ("win.copy", {"<control>C", "Copy"});
-        set_accels_for_action ("win.paste", {"<control>V", "Paste"});
-        set_accels_for_action ("win.undo", {"<control>Z", "Undo"});
-        set_accels_for_action ("win.redo", {"<control><shift>Z", "Redo"});
-        set_accels_for_action ("win.clear", {"<control>Escape"});
-        set_accels_for_action ("win.preferences", {"<control>comma"});
-        set_accels_for_action ("win.close", {"<control>W"});
-
-        set_accels_for_action ("app.quit", {"<control>Q"});
-        set_accels_for_action ("app.new-window", {"<control>N"});
-        set_accels_for_action ("app.help", {"F1"});
-        set_accels_for_action ("app.shortcuts", {"<control>question"});
         return current_window;
     }
 
@@ -113,11 +189,36 @@ public class Calculator : Adw.Application
 
         GtkSource.init ();
 
+        add_action_entries (app_entries, this);
+        set_accels_for_action ("win.mode::basic", {"<super><alt>B", "<meta><alt>B", "<primary><alt>B", "<control><alt>B"});
+        set_accels_for_action ("win.mode::advanced", {"<super><alt>A", "<meta><alt>A", "<primary><alt>A", "<control><alt>A"});
+        set_accels_for_action ("win.mode::financial", {"<super><alt>F", "<meta><alt>F", "<primary><alt>F", "<control><alt>F"});
+        set_accels_for_action ("win.mode::programming", {"<super><alt>P", "<meta><alt>P", "<primary><alt>P", "<control><alt>P"});
+        set_accels_for_action ("win.mode::keyboard", {"<super><alt>K", "<meta><alt>K", "<primary><alt>K", "<control><alt>K"});
+        set_accels_for_action ("win.mode::conversion", {"<super><alt>C", "<meta><alt>C", "<primary><alt>C", "<control><alt>C"});
+        set_accels_for_action ("win.copy", {"<super>C", "<meta>C", "<primary>C", "<control>C", "Copy"});
+        set_accels_for_action ("win.copy-latex", {"<super><shift>C", "<meta><shift>C", "<primary><shift>C", "<control><shift>C"});
+        set_accels_for_action ("win.paste", {"<super>V", "<meta>V", "<primary>V", "<control>V", "Paste"});
+        set_accels_for_action ("win.undo", {"<super>Z", "<meta>Z", "<primary>Z", "<control>Z", "Undo"});
+        set_accels_for_action ("win.redo", {"<super><shift>Z", "<meta><shift>Z", "<primary><shift>Z", "<control><shift>Z", "Redo"});
+        set_accels_for_action ("win.clear", {"<super>Escape", "<meta>Escape", "<primary>Escape", "<control>Escape"});
+        set_accels_for_action ("win.preferences", {"<super>comma", "<meta>comma", "<primary>comma", "<control>comma"});
+        set_accels_for_action ("win.close", {"<super>W", "<meta>W", "<primary>W", "<control>W"});
+
+        set_accels_for_action ("app.quit", {"<super>Q", "<meta>Q", "<primary>Q", "<control>Q"});
+        set_accels_for_action ("app.new-window", {"<super>N", "<meta>N", "<primary>N", "<control>N"});
+        set_accels_for_action ("app.help", {"F1"});
+        set_accels_for_action ("app.shortcuts", {"<super>question", "<meta>question", "<primary>question", "<control>question"});
+
         settings = new Settings ("org.gnome.calculator");
         settings.delay ();
         last_opened_window = create_new_window (settings);
-        CurrencyManager.get_default ().refresh_interval = settings.get_int ("refresh-interval");
-        CurrencyManager.get_default ().refresh_async ();
+
+        Timeout.add (800, () => {
+            CurrencyManager.get_default ().refresh_interval = settings.get_int ("refresh-interval");
+            CurrencyManager.get_default ().refresh_async ();
+            return Source.REMOVE;
+        });
 
         settings.changed["refresh-interval"].connect(() => {
             CurrencyManager.get_default ().refresh_interval = settings.get_int ("refresh-interval");
@@ -202,19 +303,10 @@ public class Calculator : Adw.Application
         if (options.contains ("solve"))
         {
             var solve_equation = (string) options.lookup_value ("solve", VariantType.STRING);
-            var tsep_string = Posix.nl_langinfo (Posix.NLItem.THOUSEP);
-            if (tsep_string == null || tsep_string == "")
-                tsep_string = " ";
-            else if (tsep_string == ".")
-                tsep_string = "";
-
-            var decimal = Posix.nl_langinfo (Posix.NLItem.RADIXCHAR);
-            if (decimal == null)
-                decimal = "";
 
             settings = new Settings ("org.gnome.calculator");
             var angle_units = (AngleUnit) settings.get_enum ("angle-units");
-            var e = new Equation (solve_equation.replace (tsep_string, "").replace (decimal, "."));
+            var e = new Equation (MathEquation.normalize_clipboard_text (solve_equation));
             e.base = 10;
             e.wordlen = 32;
             e.angle_units = angle_units;
@@ -354,21 +446,71 @@ public class Calculator : Adw.Application
 
     public static int main (string[] args)
     {
+        // Handle macOS/portable bundle environment setup
+        string raw_path = Environment.find_program_in_path (args[0]) ?? args[0];
+#if !WINDOWS
+        string? res = Posix.realpath (raw_path, null);
+        if (res != null) {
+            raw_path = res;
+        }
+#else
+        raw_path = GLib.canonicalize_filename (raw_path, null);
+#endif
+        string exec_dir = Path.get_dirname (raw_path);
+        if (!Path.is_absolute (exec_dir)) {
+            exec_dir = Path.build_filename (Environment.get_current_dir (), exec_dir);
+        }
+        string bundle_share = Path.build_filename (exec_dir, "..", "Resources", "share");
+        if (FileUtils.test (bundle_share, FileTest.IS_DIR)) {
+            string schemas_dir = Path.build_filename (bundle_share, "glib-2.0", "schemas");
+            if (FileUtils.test (schemas_dir, FileTest.IS_DIR) && Environment.get_variable ("GSETTINGS_SCHEMA_DIR") == null) {
+                Environment.set_variable ("GSETTINGS_SCHEMA_DIR", schemas_dir, true);
+            }
+            string cur_xdg = Environment.get_variable ("XDG_DATA_DIRS");
+            if (cur_xdg == null || cur_xdg == "") {
+                Environment.set_variable ("XDG_DATA_DIRS", bundle_share + ":/usr/local/share:/usr/share", true);
+            } else if (!cur_xdg.contains (bundle_share)) {
+                Environment.set_variable ("XDG_DATA_DIRS", bundle_share + ":" + cur_xdg, true);
+            }
+        }
+
+        // Filter out macOS Finder LaunchServices parameter -psn_...
+        string[] clean_args = {};
+        foreach (var arg in args) {
+            if (!arg.has_prefix ("-psn_")) {
+                clean_args += arg;
+            }
+        }
+
+#if DARWIN
+        if (Environment.get_variable ("GSK_RENDERER") == null) {
+            Environment.set_variable ("GSK_RENDERER", "cairo", false);
+        }
+#endif
+
         Intl.setlocale (LocaleCategory.ALL, "");
-        Intl.bindtextdomain (GETTEXT_PACKAGE, LOCALE_DIR);
+        string bundle_locale = Path.build_filename (bundle_share, "locale");
+        if (FileUtils.test (bundle_locale, FileTest.IS_DIR)) {
+            Intl.bindtextdomain (GETTEXT_PACKAGE, bundle_locale);
+        } else {
+            Intl.bindtextdomain (GETTEXT_PACKAGE, LOCALE_DIR);
+        }
         Intl.bind_textdomain_codeset (GETTEXT_PACKAGE, "UTF-8");
         Intl.textdomain (GETTEXT_PACKAGE);
+
+        /* Initialize macOS Touch Bar, native menus, haptics, and dock icon */
+        MacOS.init (clean_args [0], dispatch_macos_action);
 
         /* Seed random number generator. */
         var now = new DateTime.now_utc ();
         Random.set_seed (now.get_microsecond ());
 
-        program_name = Path.get_basename (args [0]);
+        program_name = Path.get_basename (clean_args [0]);
 
         Gtk.Window.set_default_icon_name (APP_ID);
 
         var app = new Calculator ();
 
-        return app.run (args);
+        return app.run (clean_args);
     }
 }

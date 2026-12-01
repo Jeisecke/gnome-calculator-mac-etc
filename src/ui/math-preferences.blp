@@ -45,6 +45,12 @@ template $MathPreferencesDialog: Adw.PreferencesDialog {
     Adw.PreferencesGroup {
       title: _("General");
 
+      Adw.ComboRow row_number_format {
+        title: _("_Number Format");
+        subtitle: _("Switch between normal (0.000001) and scientific (1×10⁻⁷) notation");
+        use-underline: true;
+      }
+
       Adw.SpinRow row_decimals {
         title: _("Number of _Decimals");
         use-underline: true;

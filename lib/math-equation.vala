@@ -519,14 +519,190 @@ public class MathEquation : GtkSource.Buffer
         in_undo_operation = false;
     }
 
-    public void copy ()
+    public static string normalize_clipboard_text (string text)
+    {
+        var result = text.replace ("\r\n", " ").replace ("\r", " ").replace ("\n", " ");
+        try
+        {
+            var space_tsep_re = new Regex ("(?<=\\d)[\xe2\x80\xaf\xc2\xa0]+(?=\\d)");
+            result = space_tsep_re.replace (result, -1, 0, "");
+
+            var num_re = new Regex ("(?<![\\\\A-Za-z])(?:\\d[\\d.,]*\\d|\\d?[.,]\\d+)");
+            result = num_re.replace_eval (result, -1, 0, 0, (match_info, sb) => {
+                var token = match_info.fetch (0);
+                var last_dot = token.last_index_of_char ('.');
+                var last_comma = token.last_index_of_char (',');
+
+                if (last_dot >= 0 && last_comma >= 0)
+                {
+                    if (last_comma > last_dot)
+                        sb.append (token.replace (".", "").replace (",", "."));
+                    else
+                        sb.append (token.replace (",", ""));
+                }
+                else if (last_comma >= 0)
+                {
+                    var parts = token.split (",");
+                    if (parts.length > 2)
+                    {
+                        bool all_three = true;
+                        for (int i = 1; i < parts.length; i++)
+                        {
+                            if (parts[i].length != 3)
+                            {
+                                all_three = false;
+                                break;
+                            }
+                        }
+                        sb.append (all_three ? token.replace (",", "") : token);
+                    }
+                    else
+                    {
+                        sb.append (token.replace (",", "."));
+                    }
+                }
+                else if (last_dot >= 0)
+                {
+                    var parts = token.split (".");
+                    if (parts.length > 2)
+                    {
+                        bool all_three = true;
+                        for (int i = 1; i < parts.length; i++)
+                        {
+                            if (parts[i].length != 3)
+                            {
+                                all_three = false;
+                                break;
+                            }
+                        }
+                        sb.append (all_three ? token.replace (".", "") : token);
+                    }
+                    else
+                    {
+                        sb.append (token);
+                    }
+                }
+                else
+                {
+                    sb.append (token);
+                }
+                return false;
+            });
+
+            var sci_re = new Regex ("(?<![0-9A-Za-z\\\\])(\\d+(?:\\.\\d+)?)[eE]([+\\-\xe2\x88\x92]?\\d+)(?![A-Za-z0-9])");
+            result = sci_re.replace_eval (result, -1, 0, 0, (match_info, sb) => {
+                var mantissa = match_info.fetch (1);
+                var exp = match_info.fetch (2);
+                if (exp.has_prefix ("+"))
+                    exp = exp.substring (1);
+                exp = exp.replace ("−", "-");
+                sb.append (mantissa).append ("×10^(").append (exp).append (")");
+                return false;
+            });
+        }
+        catch (RegexError e)
+        {
+        }
+        return result;
+    }
+
+    private static string superscript_to_ascii (string sup)
+    {
+        var sb = new StringBuilder ();
+        int idx = 0;
+        unichar ch;
+        while (sup.get_next_char (ref idx, out ch))
+        {
+            if (ch == '⁻') sb.append_c ('-');
+            else if (ch == '⁰') sb.append_c ('0');
+            else if (ch == '¹') sb.append_c ('1');
+            else if (ch == '²') sb.append_c ('2');
+            else if (ch == '³') sb.append_c ('3');
+            else if (ch == '⁴') sb.append_c ('4');
+            else if (ch == '⁵') sb.append_c ('5');
+            else if (ch == '⁶') sb.append_c ('6');
+            else if (ch == '⁷') sb.append_c ('7');
+            else if (ch == '⁸') sb.append_c ('8');
+            else if (ch == '⁹') sb.append_c ('9');
+            else sb.append_unichar (ch);
+        }
+        return sb.str;
+    }
+
+    public static string format_for_copy (string text, unichar tsep = ' ', unichar radix = '.', bool as_latex = false, bool use_comma = false)
+    {
+        var result = text.replace (tsep.to_string (), "").replace (" ", "");
+        if (radix != '.')
+            result = result.replace (radix.to_string (), ".");
+        result = result.replace ("−", "-");
+
+        try
+        {
+            var sup10_re = new Regex ("×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)");
+            if (as_latex)
+            {
+                result = sup10_re.replace_eval (result, -1, 0, 0, (match_info, sb) => {
+                    sb.append (" \\times 10^{").append (superscript_to_ascii (match_info.fetch (1))).append ("}");
+                    return false;
+                });
+                var sup_re = new Regex ("([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)");
+                result = sup_re.replace_eval (result, -1, 0, 0, (match_info, sb) => {
+                    sb.append ("^{").append (superscript_to_ascii (match_info.fetch (1))).append ("}");
+                    return false;
+                });
+                result = result.replace ("×", " \\times ")
+                               .replace ("÷", " \\div ")
+                               .replace ("π", "\\pi")
+                               .replace ("τ", "\\tau")
+                               .replace ("∞", "\\infty")
+                               .replace ("√", "\\sqrt")
+                               .replace ("≤", "\\leq")
+                               .replace ("≥", "\\geq");
+                var multi_space_re = new Regex ("  +");
+                result = multi_space_re.replace (result, -1, 0, " ").strip ();
+            }
+            else if (use_comma)
+            {
+                result = sup10_re.replace_eval (result, -1, 0, 0, (match_info, sb) => {
+                    sb.append ("E").append (superscript_to_ascii (match_info.fetch (1)));
+                    return false;
+                });
+                var dot_re = new Regex ("(?<=\\d)\\.(?=\\d)|(?<!\\d)\\.(?=\\d)");
+                result = dot_re.replace (result, -1, 0, ",");
+            }
+        }
+        catch (RegexError e)
+        {
+        }
+
+        return result;
+    }
+
+    private string get_selection_or_all_text ()
     {
         Gtk.TextIter start, end;
         if (!get_selection_bounds (out start, out end))
             get_bounds (out start, out end);
+        return get_text (start, end, false);
+    }
 
-        var text = get_text (start, end, false);
-        text = text.replace (serializer.get_thousands_separator ().to_string (), "");
+    public void copy ()
+    {
+        var text = format_for_copy (get_selection_or_all_text (), serializer.get_thousands_separator (), serializer.get_radix (), false, false);
+        Gdk.Clipboard clipboard = Gdk.Display.get_default ().get_clipboard ();
+        clipboard.set_text (text);
+    }
+
+    public void copy_as_latex ()
+    {
+        var text = format_for_copy (get_selection_or_all_text (), serializer.get_thousands_separator (), serializer.get_radix (), true, false);
+        Gdk.Clipboard clipboard = Gdk.Display.get_default ().get_clipboard ();
+        clipboard.set_text (text);
+    }
+
+    public void copy_with_comma ()
+    {
+        var text = format_for_copy (get_selection_or_all_text (), serializer.get_thousands_separator (), serializer.get_radix (), false, true);
         Gdk.Clipboard clipboard = Gdk.Display.get_default ().get_clipboard ();
         clipboard.set_text (text);
     }
@@ -546,8 +722,7 @@ public class MathEquation : GtkSource.Buffer
     private void on_paste (string? text)
     {
         if (text != null)
-            /* Replaces '\n' characters by ' ' in text before pasting it. */
-            insert (text.delimit ("\n", ' '));
+            insert (normalize_clipboard_text (text));
     }
 
     public new void undo ()
@@ -1361,8 +1536,9 @@ public class MathEquation : GtkSource.Buffer
         if (result.error != null)
         {
             status = result.error;
-            state.error_token_start = result.error_start;
-            state.error_token_end = result.error_end;
+            var max_offset = (uint) display.char_count ();
+            state.error_token_start = result.error_start.clamp (0, max_offset);
+            state.error_token_end = result.error_end.clamp (state.error_token_start, max_offset);
 
             /* Fix thousand separator offsets in the start and end offsets of error token. */
             error_token_fix_thousands_separator ();
@@ -1452,7 +1628,6 @@ public class MathEquation : GtkSource.Buffer
         {
             state.error_token_start += length;
             state.error_token_end += length;
-            start.forward_chars (length);
             start.forward_chars (length);
         }
 
