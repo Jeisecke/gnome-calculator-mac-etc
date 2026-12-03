@@ -120,7 +120,7 @@ jobs:
           DESTDIR="$PWD/pkg-root" ninja -C build install
           VERSION=$(grep -m1 "version:" meson.build | sed -E "s/.*'([^']+)'.*/\1/" | tr '-' '~')
           mkdir -p "$PWD/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          (cd "$PWD/pkg-root" && find usr \( -type f -o -type l \) | sed 's|^|"/|; s|$|"|') > "$PWD/rpmbuild/files.list"
+          (cd "$PWD/pkg-root" && find usr \( -type f -o -type l \) | awk '{p="/"$0; if (p ~ /^\/usr\/share\/man\//) print p"*"; else print "\""p"\""}') > "$PWD/rpmbuild/files.list"
           cat > "$PWD/rpmbuild/SPECS/gnome-calculator-fork.spec" <<EOF
           %define _build_id_links none
           %global debug_package %{nil}
@@ -339,7 +339,7 @@ jobs:
 
           Page directory
           Page instfiles
-          UninstPage confirm
+          UninstPage uninstConfirm
           UninstPage instfiles
 
           Section "Install"
