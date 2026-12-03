@@ -7,13 +7,39 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      build_debian:
+        description: 'Build Debian (.deb)'
+        type: boolean
+        default: false
+      build_fedora:
+        description: 'Build Fedora (.rpm)'
+        type: boolean
+        default: false
+      build_windows:
+        description: 'Build Windows (.exe)'
+        type: boolean
+        default: false
+      build_macos_arm64:
+        description: 'Build macOS ARM64 (.zip)'
+        type: boolean
+        default: false
+      build_macos_x86_64:
+        description: 'Build macOS Intel (.zip)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   linux-debian:
-    name: Linux (Debian / Ubuntu)
+    name: Linux (Debian / Ubuntu .deb)
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      github.event_name == 'push' ||
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_debian)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +62,7 @@ jobs:
       - name: Test
         run: meson test -C build --print-errorlogs
 
-      - name: Package .deb and .tar.gz
+      - name: Package .deb
         run: |
           DESTDIR="$PWD/pkg-root" ninja -C build install
           mkdir -p pkg-root/DEBIAN
@@ -54,18 +80,18 @@ jobs:
            scientific/normal notation settings, and dot-decimal copy/paste.
           EOF
           dpkg-deb --build pkg-root "gnome-calculator-fork-debian-amd64.deb"
-          tar -C pkg-root -czf "gnome-calculator-linux-x86_64.tar.gz" usr
 
-      - name: Upload Linux artifacts
+      - name: Upload Debian .deb
         uses: actions/upload-artifact@v4
         with:
-          name: linux-debian-x86_64
-          path: |
-            gnome-calculator-fork-debian-amd64.deb
-            gnome-calculator-linux-x86_64.tar.gz
+          name: linux-debian-deb
+          path: gnome-calculator-fork-debian-amd64.deb
 
   linux-fedora:
-    name: Linux (Fedora)
+    name: Linux (Fedora .rpm)
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_fedora)
     runs-on: ubuntu-latest
     container:
       image: fedora:latest
@@ -79,7 +105,7 @@ jobs:
             gtk4-devel libadwaita-devel gtksourceview5-devel \
             libsoup3-devel libxml2-devel libgee-devel \
             mpfr-devel libmpc-devel gmp-devel gobject-introspection-devel \
-            blueprint-compiler appstream tar gzip
+            blueprint-compiler appstream rpm-build
 
       - name: Configure & Build
         run: |
@@ -89,19 +115,47 @@ jobs:
       - name: Test
         run: meson test -C build --print-errorlogs
 
-      - name: Package tarball
+      - name: Package .rpm
         run: |
           DESTDIR="$PWD/pkg-root" ninja -C build install
-          tar -C pkg-root -czf "gnome-calculator-fedora-x86_64.tar.gz" usr
+          VERSION=$(grep -m1 "version:" meson.build | sed -E "s/.*'([^']+)'.*/\1/" | tr '-' '~')
+          mkdir -p "$PWD/rpmbuild"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          (cd "$PWD/pkg-root" && find usr \( -type f -o -type l \) | sed 's|^|"/|; s|$|"|') > "$PWD/rpmbuild/files.list"
+          cat > "$PWD/rpmbuild/SPECS/gnome-calculator-fork.spec" <<EOF
+          %define _build_id_links none
+          %global debug_package %{nil}
 
-      - name: Upload Fedora artifact
+          Name:           gnome-calculator-fork
+          Version:        ${VERSION}
+          Release:        1%{?dist}
+          Summary:        Community fork of GNOME Calculator with full LaTeX support
+          License:        GPL-3.0-or-later
+          Requires:       gtk4, libadwaita, gtksourceview5, libsoup3, libxml2, libgee, mpfr, libmpc, gmp
+
+          %description
+          Cross-platform fork of GNOME Calculator featuring full LaTeX input,
+          scientific/normal notation settings, and dot-decimal copy/paste.
+
+          %install
+          mkdir -p %{buildroot}
+          cp -a ${PWD}/pkg-root/* %{buildroot}/
+
+          %files -f %{_topdir}/files.list
+          EOF
+          rpmbuild --define "_topdir $PWD/rpmbuild" -bb "$PWD/rpmbuild/SPECS/gnome-calculator-fork.spec"
+          cp "$PWD"/rpmbuild/RPMS/x86_64/*.rpm ./gnome-calculator-fork-fedora-x86_64.rpm
+
+      - name: Upload Fedora .rpm
         uses: actions/upload-artifact@v4
         with:
-          name: linux-fedora-x86_64
-          path: gnome-calculator-fedora-x86_64.tar.gz
+          name: linux-fedora-rpm
+          path: gnome-calculator-fork-fedora-x86_64.rpm
 
   macos-arm64:
     name: macOS (arm64)
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_macos_arm64)
     runs-on: macos-15
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -155,6 +209,9 @@ jobs:
 
   macos-x86_64:
     name: macOS (x86_64)
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_macos_x86_64)
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -214,7 +271,10 @@ jobs:
           path: Calculator-macos-x86_64.zip
 
   windows:
-    name: Windows (x86_64 UCRT64)
+    name: Windows (x86_64 .exe)
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.build_windows)
     runs-on: windows-latest
     env:
       PYTHONUTF8: "1"
@@ -247,7 +307,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gmp
             mingw-w64-ucrt-x86_64-blueprint-compiler
             mingw-w64-ucrt-x86_64-adwaita-icon-theme
-            zip
+            mingw-w64-ucrt-x86_64-nsis
 
       - name: Configure & Build
         run: |
@@ -257,7 +317,7 @@ jobs:
       - name: Test
         run: meson test -C build --print-errorlogs
 
-      - name: Package portable Windows zip
+      - name: Package Windows .exe installer
         run: |
           mkdir -p win-bundle/bin win-bundle/share/glib-2.0/schemas win-bundle/share/icons/hicolor win-bundle/share/locale
           cp build/src/gnome-calculator.exe build/src/gcalccmd.exe win-bundle/bin/
@@ -270,13 +330,45 @@ jobs:
             mkdir -p "win-bundle/share/locale/$lang/LC_MESSAGES"
             msgfmt -o "win-bundle/share/locale/$lang/LC_MESSAGES/gnome-calculator.mo" "$po_file"
           done
-          (cd win-bundle && zip -r ../Calculator-windows-x86_64.zip .)
+          cat > installer.nsi <<'EOF'
+          Unicode True
+          Name "Calculator"
+          OutFile "Calculator-Setup-windows-x86_64.exe"
+          InstallDir "$PROGRAMFILES64\Calculator"
+          RequestExecutionLevel admin
 
-      - name: Upload Windows artifact
+          Page directory
+          Page instfiles
+          UninstPage confirm
+          UninstPage instfiles
+
+          Section "Install"
+            SetShellVarContext all
+            SetOutPath "$INSTDIR"
+            File /r "win-bundle\*"
+            WriteUninstaller "$INSTDIR\Uninstall.exe"
+            CreateDirectory "$SMPROGRAMS\Calculator"
+            CreateShortcut "$SMPROGRAMS\Calculator\Calculator.lnk" "$INSTDIR\bin\gnome-calculator.exe"
+            CreateShortcut "$SMPROGRAMS\Calculator\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+            CreateShortcut "$DESKTOP\Calculator.lnk" "$INSTDIR\bin\gnome-calculator.exe"
+          SectionEnd
+
+          Section "Uninstall"
+            SetShellVarContext all
+            Delete "$DESKTOP\Calculator.lnk"
+            Delete "$SMPROGRAMS\Calculator\Calculator.lnk"
+            Delete "$SMPROGRAMS\Calculator\Uninstall.lnk"
+            RMDir "$SMPROGRAMS\Calculator"
+            RMDir /r "$INSTDIR"
+          SectionEnd
+          EOF
+          makensis installer.nsi
+
+      - name: Upload Windows .exe
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x86_64
-          path: Calculator-windows-x86_64.zip
+          name: windows-exe
+          path: Calculator-Setup-windows-x86_64.exe
 
   release:
     name: Publish GitHub Release
